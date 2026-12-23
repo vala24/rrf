@@ -114,7 +114,7 @@ impl App {
             let action=if save {gtk::FileChooserAction::Save} else {gtk::FileChooserAction::Open};
             let dialog=gtk::FileChooserDialog::new(Some(if save {"Экспорт хранилища"} else {"Импорт хранилища"}),Some(window),action);
             dialog.add_buttons(&[("Отмена",gtk::ResponseType::Cancel),("Выбрать",gtk::ResponseType::Accept)]);
-            let filter=gtk::FileFilter::new();filter.set_name(Some("Realism (*.rlv)"));filter.add_pattern("*.rlv");dialog.add_filter(&filter);
+            let filter=gtk::FileFilter::new();filter.set_name(Some("Realism (*.rlv)"));filter.add_pattern("*.rlv");dialog.add_filter(filter);
             if save {dialog.set_current_name("realism-backup.rlv");}
             let result=if dialog.run()==gtk::ResponseType::Accept {dialog.filename()} else {None};
             dialog.close();
