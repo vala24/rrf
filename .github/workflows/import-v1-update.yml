@@ -1,0 +1,58 @@
+name: Import Realism Lite 1.0 update (one time)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify and apply exactly the approved source update
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, zipfile, subprocess
+          archive = Path('Realism-Lite-v1.0.0-update.zip')
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == '519d51bee8337a04f06788f94aebbb0ef97efe2d733009d5090daa0a7fd6cf21'
+          paths = '''.gitignore
+          Cargo.toml
+          README.md
+          TEST-RESULTS.md
+          android/app/build.gradle
+          android/app/src/main/java/io/realism/lite/MainActivity.java
+          android/app/src/main/java/io/realism/lite/Vault.java
+          android/app/src/main/java/io/realism/lite/VaultEntry.java
+          android/crypto-test/CryptoTest.java
+          assets/chrome.html
+          packaging/linux/realism-lite.desktop
+          packaging/windows/RealismLite.iss
+          scripts/package-linux.sh
+          scripts/package-windows.ps1
+          scripts/test-java.sh
+          src/main.rs
+          src/vault.rs'''.splitlines()
+          base = 'af0dffdcabca36634c73baa5e95189e0d436fa7c'
+          subprocess.run(['git','merge-base','--is-ancestor',base,'HEAD'], check=True)
+          subprocess.run(['git','diff','--quiet',base,'HEAD','--',*paths], check=True)
+          with zipfile.ZipFile(archive) as z:
+              assert set(z.namelist()) == set(paths) | {'.github/workflows/build.yml'}
+              assert len(z.namelist()) == len(paths)+1 and z.testzip() is None
+              for name in paths:
+                  p = Path(name)
+                  p.parent.mkdir(parents=True, exist_ok=True)
+                  p.write_bytes(z.read(name))
+          for name in ('scripts/test-java.sh','scripts/package-linux.sh'):
+              Path(name).chmod(0o755)
+          subprocess.run(['git','add','--',*paths], check=True)
+          changed = subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines()
+          assert set(changed) == set(paths), changed
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Realism Lite 1.0.0: encrypted snapshot transfer and installer sources'
+          git push origin HEAD:main
