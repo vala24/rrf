@@ -17,9 +17,11 @@ jobs:
           - os: ubuntu-24.04
             binary: target/release/realism-lite
             artifact: Realism-Lite-Linux-x64
+            installer: dist/realism-lite_1.0.0_amd64.deb
           - os: windows-latest
             binary: target/release/realism-lite.exe
             artifact: Realism-Lite-Windows-x64
+            installer: dist/Realism-Lite-1.0.0-Windows-x64-Setup.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -27,17 +29,38 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev libdbus-1-dev pkg-config
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev libdbus-1-dev pkg-config dpkg-dev
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal
-      - name: Test
+      - uses: actions/setup-java@v5
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Cross-platform Java fixture
+        if: runner.os == 'Linux'
+        run: bash scripts/test-java.sh "$RUNNER_TEMP/java-vault.rlv"
+      - name: Linux tests including Java-created snapshot
+        if: runner.os == 'Linux'
+        run: RLM_JAVA_FIXTURE="$RUNNER_TEMP/java-vault.rlv" cargo +stable test --release
+      - name: Windows tests
+        if: runner.os == 'Windows'
         run: cargo +stable test --release
       - name: Build
         run: cargo +stable build --release
+      - name: Package Debian/Ubuntu
+        if: runner.os == 'Linux'
+        run: bash scripts/package-linux.sh
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/package-windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.binary }}
+          name: ${{ matrix.artifact }}-1.0.0
+          path: |
+            ${{ matrix.binary }}
+            ${{ matrix.installer }}
           if-no-files-found: error
 
   android:
@@ -59,11 +82,16 @@ jobs:
         run: |
           bash scripts/test-java.sh
           node scripts/test-fill.cjs
-      - name: Assemble debug APK
+      - name: Assemble debug and unsigned release APK
         working-directory: android
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: Realism-Lite-Android-debug
+          name: Realism-Lite-Android-1.0.0-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Realism-Lite-Android-1.0.0-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
