@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'">
+<title>Realism Lite</title>
+<style>
+:root{color-scheme:dark;--bg:#141719;--panel:#1d2123;--line:#343c40;--accent:#94d3b3;--text:#edf1ef;--muted:#a3b0aa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}
+button,input{font:inherit;color:inherit}button{background:#232a2c;min-height:34px;border:1px solid #394144;border-radius:8px;padding:7px 12px;cursor:pointer}button:hover{background:#34413b}button:disabled{opacity:.35;cursor:default}
+button.accent{background:var(--accent);border-color:var(--accent);color:#15291f;font-weight:650}button.danger{color:#ffb5a7}
+input{background:#121617;border:1px solid #3b4548;border-radius:8px;outline:none;padding:10px 12px;min-width:0}input:focus{border-color:var(--accent);box-shadow:0 0 0 2px #94d3b326}
+#tabbar{height:44px;background:#1a1e20;display:flex;align-items:center;padding:5px 10px 0;gap:6px;border-bottom:1px solid #343c40}
+#mark{font-size:15px;letter-spacing:-.3px;font-weight:800;padding-right:10px;color:var(--accent)}
+#tabs{display:flex;gap:4px;overflow-x:auto;flex:1;align-items:center;scrollbar-width:thin}
+.tab{display:flex;min-width:105px;max-width:205px;align-items:center;background:transparent;border-radius:8px 8px 0 0;border:1px solid transparent;flex:1}
+.tab.active{background:#28322d;border-color:#43564b}.tab-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left;background:transparent;border:none;height:34px}.close{font-size:16px;border:none;background:transparent;padding:0 9px}
+#nav{height:58px;display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);background:#222729}
+#address{flex:1;height:38px;min-width:100px}#nav button{white-space:nowrap;min-width:38px}#scheme{font-size:11px;color:var(--muted);white-space:nowrap}
+#home,#vault{max-width:920px;margin:0 auto;padding:48px 26px 28px}.hero{max-width:640px;margin:55px auto;text-align:center}.symbol{display:inline-grid;place-items:center;background:#284339;color:#98dbc0;width:58px;height:58px;border-radius:18px;font-size:28px;font-weight:800}
+h1{font-size:30px;letter-spacing:-1px;margin:14px 0 6px}h2{font-size:18px;margin:8px 0}p{color:var(--muted);line-height:1.55}.homeform{display:flex;gap:9px;margin:28px 0 18px}.homeform input{flex:1;min-width:0;height:48px;font-size:16px}.sites{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.site{padding:16px;text-align:left}.site strong{display:block;color:#ecf0ee}.site small{color:var(--muted)}
+#vault{padding-top:24px}.bar{display:flex;justify-content:space-between;align-items:center;gap:10px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:16px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.full{grid-column:1/-1}.field{display:flex;flex-direction:column;gap:7px;color:var(--muted);font-size:12px}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.actions input{flex:1}
+#entries{display:grid;gap:7px;margin-top:12px}.entry{display:flex;gap:12px;align-items:center;border:1px solid #39423d;border-radius:10px;padding:9px 10px}.entry>div{flex:1;min-width:0}.entry strong,.entry span{display:block;overflow-wrap:anywhere}.entry span{font-size:12px;color:var(--muted);margin-top:3px}.entry button{padding:6px 9px}
+#notice{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:11px 18px;border:1px solid #526960;background:#293b32;border-radius:10px;max-width:90%;z-index:10;box-shadow:0 6px 22px #0007}
+#status{font-size:12px;color:var(--muted)}[hidden]{display:none!important}.secret{width:100%;margin-top:8px}#unlock input{width:100%;max-width:500px;display:block;margin-bottom:12px}
+@media(max-width:650px){#mark,#scheme{display:none}.fields{grid-template-columns:1fr}.sites{grid-template-columns:1fr}.entry{flex-wrap:wrap}.hero{margin:12px auto}.entry>div{flex-basis:100%}}
+</style></head>
+<body>
+<div id="tabbar"><div id="mark">realism.</div><div id="tabs"></div><button id="new" title="Новая вкладка">＋</button></div>
+<div id="nav">
+<button id="back" title="Назад">←</button><button id="forward" title="Вперёд">→</button><button id="reload" title="Обновить">↻</button><button id="homeBtn" title="Главная">⌂</button>
+<span id="scheme"></span><input id="address" type="text" placeholder="Поиск или адрес" spellcheck="false" autocomplete="off" aria-label="Адрес сайта"><button id="go">Перейти</button><button id="vaultBtn" title="Менеджер паролей">Пароли</button></div>
+<main id="home"><div class="hero"><span class="symbol">r.</span><h1>Realism Lite</h1><p>Браузер без лишнего. Куда отправимся?</p>
+<form class="homeform" id="searchform"><input id="search" autocomplete="off" placeholder="Введите запрос или адрес"><button class="accent">Искать</button></form>
+<div class="sites"><button class="site" data-site="https://duckduckgo.com/"><strong>DuckDuckGo</strong><small>Поиск</small></button><button class="site" data-site="https://www.wikipedia.org/"><strong>Wikipedia</strong><small>Знания</small></button><button class="site" data-site="https://www.youtube.com/"><strong>YouTube</strong><small>Видео</small></button></div>
+</div></main>
+<main id="vault" hidden><div class="bar"><div><h1>Пароли</h1><p id="vaultDescription">Локальное зашифрованное хранилище.</p></div><button id="lock">Заблокировать</button><button id="closeVault">Закрыть</button></div>
+<div id="unlock" class="card"><h2 id="unlockTitle"></h2><p id="unlockHint"></p><form id="unlockForm"><input id="master" type="password" placeholder="Мастер-пароль" autocomplete="off" maxlength="1024" required><input id="master2" type="password" placeholder="Повторите мастер-пароль" autocomplete="off" maxlength="1024"><button class="accent" id="unlockBtn">Открыть</button></form></div>
+<div id="manager" hidden><section class="card"><h2>Добавить или обновить запись</h2><form id="entryForm"><div class="fields"><label class="field full">HTTPS-адрес сайта<input id="site" placeholder="https://example.com" required maxlength="8192"></label><label class="field">Логин<input id="user" maxlength="4096" autocomplete="off"></label><label class="field">Пароль<input id="password" type="password" required autocomplete="off" maxlength="16384"></label></div><div class="actions"><button type="button" id="generate">Сгенерировать пароль</button><button type="button" id="toggle">Показать</button><button class="accent">Сохранить</button></div></form></section>
+<section class="card"><div class="bar"><h2>Сохранённые записи</h2><span id="status"></span></div><input id="filter" placeholder="Поиск по сайту или логину" autocomplete="off" style="width:100%;margin-top:12px"><div id="entries"></div><div id="revealBox" hidden><p>Пароль для выбранной записи (скроется через 20 секунд):</p><input id="revealed" class="secret" readonly autocomplete="off"><button id="hideSecret">Скрыть</button></div></section></div></main>
+<div id="notice" role="status" hidden></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let state={tabs:[],active:0,mode:"home",entries:[],exists:false,unlocked:false,origin:null};
+let noticeTimer, revealTimer;
+function send(op, data={}) { if(window.ipc) window.ipc.postMessage(JSON.stringify({op,...data})); }
+function notice(s){$("notice").textContent=s;$("notice").hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$("notice").hidden=true,3600)}
+function hideSecret(){clearTimeout(revealTimer);$("revealed").value="";$("revealBox").hidden=true}
+function clearPrivate(){["master","master2","site","user","password","filter"].forEach(id=>$(id).value="");$("password").type="password";hideSecret()}
+function makeButton(label, fn, css=""){const b=document.createElement("button");b.type="button";b.className=css;b.textContent=label;b.onclick=fn;return b}
+function renderEntries(){let q=$("filter").value.toLowerCase(), list=$("entries");list.replaceChildren();let n=0;state.entries.forEach(e=>{if(!(e.origin+" "+e.username).toLowerCase().includes(q))return;n++;const row=document.createElement("div");row.className="entry";let text=document.createElement("div"), label=document.createElement("strong"), user=document.createElement("span");label.textContent=e.origin;user.textContent=e.username||"(без логина)";text.append(label,user);row.append(text);if(state.origin===e.origin){row.append(makeButton("Заполнить",()=>{if(confirm("Заполнить форму на "+e.origin+"?"))send("fill",{index:e.index})},"accent"))}row.append(makeButton("Показать",()=>send("reveal",{index:e.index})),makeButton("Изменить",()=>send("edit",{index:e.index})),makeButton("Удалить",()=>{if(confirm("Удалить запись?"))send("remove",{index:e.index})},"danger"));list.append(row)});$("status").textContent=String(n)+" записей";if(!n){let p=document.createElement("p");p.textContent="Записей пока нет.";list.append(p)}}
+window.receive=function(next){
+ const wasOpen=state.mode==="vault"&&state.unlocked; const oldMode=state.mode;state=next;
+ $("tabs").replaceChildren();state.tabs.forEach((t,i)=>{const tab=document.createElement("div");tab.className="tab"+(i===state.active?" active":"");tab.append(makeButton(t.title||"Новая вкладка",()=>send("select",{index:i}),"tab-name"),makeButton("×",()=>send("closeTab",{index:i}),"close"));$("tabs").append(tab)});
+ if(document.activeElement!==$("address")||oldMode!==state.mode)$("address").value=state.url||"";
+ $("scheme").textContent=state.url?(state.url.startsWith("https:")?"HTTPS":"HTTP"):"";
+ $("back").disabled=!state.back;$("forward").disabled=!state.forward;$("reload").disabled=!state.url;
+ $("home").hidden=state.mode!=="home";$("vault").hidden=state.mode!=="vault";$("unlock").hidden=state.unlocked;$("lock").hidden=!state.unlocked;$("manager").hidden=!state.unlocked;
+ if(wasOpen&&(!state.unlocked||state.mode!=="vault"))clearPrivate();
+ $("unlockTitle").textContent=state.exists?"Хранилище заблокировано":"Создать хранилище";
+ $("unlockHint").textContent=state.exists?"Введите мастер-пароль.":"Придумайте длинный мастер-пароль (не менее 12 символов). Восстановление невозможно.";
+ $("master2").hidden=state.exists;$("master2").required=!state.exists;$("unlockBtn").textContent=state.exists?"Разблокировать":"Создать";
+ if(state.mode==="vault"&&state.unlocked){if(!wasOpen&&state.origin)$("site").value=state.origin;renderEntries()}
+};
+window.reveal=function(s){if(state.mode!=="vault"||!state.unlocked)return;$("revealed").value=s;$("revealBox").hidden=false;$("revealed").select();clearTimeout(revealTimer);revealTimer=setTimeout(hideSecret,20000)};
+window.editEntry=function(e){if(state.mode!=="vault"||!state.unlocked)return;$("site").value=e.origin;$("user").value=e.username;$("password").value=e.password;$("password").type="password";$("site").focus()};
+window.generated=function(s){if(state.mode!=="vault"||!state.unlocked)return;$("password").value=s;$("password").type="text"};
+window.saved=function(){$("password").value="";$("user").value="";$("password").type="password";hideSecret()};
+window.notice=notice;
+const simple={new:"newTab",back:"back",forward:"forward",reload:"reload",homeBtn:"home",vaultBtn:"vault",closeVault:"closeVault",lock:"lock",generate:"generate"};
+Object.keys(simple).forEach(id=>$(id).onclick=()=>send(simple[id]));
+$("go").onclick=()=>{let q=$("address").value;$("address").blur();send("navigate",{value:q})};
+$("address").onkeydown=e=>{if(e.key==="Enter")$("go").click()};
+$("searchform").onsubmit=e=>{e.preventDefault();send("navigate",{value:$("search").value});$("search").value=""};
+document.querySelectorAll("[data-site]").forEach(b=>b.onclick=()=>send("navigate",{value:b.dataset.site}));
+$("unlockForm").onsubmit=e=>{e.preventDefault();let m=$("master").value,m2=$("master2").value;if(!state.exists&&m!==m2){notice("Мастер-пароли не совпадают");return}send("unlock",{value:m});$("master").value=$("master2").value=""};
+$("entryForm").onsubmit=e=>{e.preventDefault();send("save",{site:$("site").value,username:$("user").value,password:$("password").value})};
+$("filter").oninput=renderEntries;$("hideSecret").onclick=hideSecret;$("toggle").onclick=()=>{$("password").type=$("password").type==="password"?"text":"password"};
+document.addEventListener("keydown",e=>{if(e.ctrlKey&&["l","t","w"].includes(e.key.toLowerCase())){e.preventDefault();switch(e.key.toLowerCase()){case"l":$("address").focus();$("address").select();break;case"t":send("newTab");break;case"w":send("closeTab",{index:state.active})}}});
+send("ready");
+</script></body></html>
