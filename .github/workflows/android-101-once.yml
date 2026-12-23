@@ -1,0 +1,113 @@
+name: Android 1.0.1 UI update and prerelease (one-time)
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: realism-android-101-once
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'vala24/rrf' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify and apply exactly two Android files
+        run: |
+          set -euo pipefail
+          echo 'fe1db147c864c14efdb69bd862c685ca260ea6ec66b14c2d61e417380c8a0ac7  Realism-Lite-Android-1.0.1-update.zip' | sha256sum -c -
+          unzip -o Realism-Lite-Android-1.0.1-update.zip android/app/build.gradle android/app/src/main/java/io/realism/lite/MainActivity.java
+          test "$(git diff --name-only | sort)" = "$(printf '%s\n' android/app/build.gradle android/app/src/main/java/io/realism/lite/MainActivity.java | sort)"
+          git diff --check
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: 12266719
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test crypto, navigation and explicit autofill
+        run: |
+          bash scripts/test-java.sh
+          node scripts/test-fill.cjs
+      - name: Build debug and unsigned release APK
+        working-directory: android
+        run: gradle --no-daemon assembleDebug assembleRelease
+      - name: Check APK metadata and debug signature
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir release-assets
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/Realism-Lite-1.0.1-Android-debug.apk
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk release-assets/Realism-Lite-1.0.1-Android-release-unsigned.apk
+          for file in release-assets/*.apk; do
+            metadata=$("$tools/aapt" dump badging "$file")
+            grep -F "name='io.realism.lite' versionCode='3' versionName='1.0.1'" <<< "$metadata"
+          done
+          "$tools/apksigner" verify --verbose release-assets/Realism-Lite-1.0.1-Android-debug.apk
+          (cd release-assets && sha256sum *.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Realism-Lite-Android-1.0.1-tested
+          path: release-assets/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: Realism-Lite-Android-1.0.1-tested
+          path: release-assets
+      - name: Verify private repository, assets and update archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate --jq .isPrivate)" = true
+          if gh release view android-v1.0.1-rc.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          (cd release-assets && sha256sum -c SHA256SUMS.txt)
+          echo 'fe1db147c864c14efdb69bd862c685ca260ea6ec66b14c2d61e417380c8a0ac7  Realism-Lite-Android-1.0.1-update.zip' | sha256sum -c -
+          unzip -o Realism-Lite-Android-1.0.1-update.zip android/app/build.gradle android/app/src/main/java/io/realism/lite/MainActivity.java
+          test "$(git diff --name-only | sort)" = "$(printf '%s\n' android/app/build.gradle android/app/src/main/java/io/realism/lite/MainActivity.java | sort)"
+          git diff --check
+      - name: Commit only validated Android source changes
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- android/app/build.gradle android/app/src/main/java/io/realism/lite/MainActivity.java
+          git commit -m 'Android 1.0.1: responsive browser and password manager UI'
+          git push origin HEAD:refs/heads/main
+      - name: Publish Android-only test prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate --jq .isPrivate)" = true
+          cat > /tmp/notes.md <<'NOTES'
+          ## Realism Lite Android 1.0.1 RC1
+          Обновление только Android: широкая адресная строка, нижняя панель навигации с иконками, список вкладок, прокручиваемая стартовая страница, адаптация к экранной клавиатуре и отдельные разделы записей, добавления и переноса паролей. Формат зашифрованного хранилища и криптография не менялись.
+
+          Автоматические тесты Java и автозаполнения прошли, оба APK собраны. Подпись debug APK и версия 1.0.1 проверены; SHA256SUMS.txt содержит контрольные суммы. Windows и Linux остаются на 1.0.0.
+
+          **Перед обновлением:** экспортируйте .rlv и проверьте резервную копию. Debug APK подписан тестовым ключом новой сборочной машины; при несовпадении ключа Android не установит его поверх старого. Не удаляйте старое приложение без проверенной копии. Неподписанный release APK требует собственного ключа владельца. Тестируйте на фиктивных паролях: визуальная проверка на реальных телефонах и независимый аудит ещё необходимы.
+          NOTES
+          gh release create android-v1.0.1-rc.1 release-assets/*.apk release-assets/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title 'Realism Lite Android 1.0.1 RC1' --prerelease --latest=false --notes-file /tmp/notes.md
+          gh release view android-v1.0.1-rc.1 --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets,tagName
