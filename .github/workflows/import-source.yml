@@ -1,0 +1,31 @@
+name: Import Realism Lite source (one time)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    if: github.repository == 'vala24/rrf' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import the uploaded source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e Cargo.toml
+          echo '534687a4b8eb51fca854e5bf6e6a7a3516ec614df5466d9792ac29842aae0285  Realism-Lite-v0.1.0-source.zip' | sha256sum --check
+          tempdir=$(mktemp -d)
+          trap 'rm -rf "$tempdir"' EXIT
+          unzip -q Realism-Lite-v0.1.0-source.zip -d "$tempdir"
+          for path in Cargo.toml README.md TEST-RESULTS.md .gitignore assets src android scripts; do
+            test ! -e "$path"
+            cp -a "$tempdir/Realism-Lite/$path" .
+          done
+          git add -- Cargo.toml README.md TEST-RESULTS.md .gitignore assets src android scripts
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import Realism Lite v0.1.0 source files'
+          git push origin HEAD:main
