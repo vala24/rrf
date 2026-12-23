@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.http.SslError;
+import android.net.Uri;
 import android.os.*;
 import android.text.InputType;
 import android.view.*;
@@ -35,6 +36,13 @@ public final class MainActivity extends Activity {
     private final Handler timer=new Handler(Looper.getMainLooper());
     private final Runnable idle=()->{if(manager){lock();renderManager();toast("Хранилище заблокировано");}};
     private String fillScript;
+    private static final int EXPORT_VAULT=101, IMPORT_VAULT=102;
+    // Only ciphertext survives opening the system picker, never a decrypted vault or master password.
+    private byte[] pendingExport,pendingImport;
+    private long importSerial;
+    private boolean loadingImport;
+    private AlertDialog importDialog;
+
     private static final class Tab {
         WebView view; String title="Новая вкладка";boolean loading=false,failed=false;
     }
@@ -72,7 +80,7 @@ public final class MainActivity extends Activity {
     }
     private void hideKeyboard(){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();}
     private void showBrowser(){
-        manager=false;lock();
+        manager=false;pendingImport=null;loadingImport=false;importSerial++;lock();
         if(browserRoot.getParent()!=null)((android.view.ViewGroup)browserRoot.getParent()).removeView(browserRoot);
         setContentView(browserRoot);content.removeAllViews();
         Tab t=current();
@@ -131,7 +139,7 @@ public final class MainActivity extends Activity {
     }
     private void closeTab(int i){Tab t=tabs.remove(i);dispose(t);if(tabs.isEmpty())tabs.add(new Tab());if(i<active)active--;if(active>=tabs.size())active=tabs.size()-1;showBrowser();}
     private void dispose(Tab t){if(t.view!=null){if(t.view.getParent()!=null)((android.view.ViewGroup)t.view.getParent()).removeView(t.view);t.view.stopLoading();t.view.destroy();t.view=null;}}
-    private void lock(){if(secretDialog!=null)secretDialog.dismiss();generation++;timer.removeCallbacks(idle);if(vault!=null){vault.close();vault=null;}}
+    private void lock(){if(importDialog!=null)importDialog.dismiss();if(secretDialog!=null)secretDialog.dismiss();generation++;timer.removeCallbacks(idle);if(vault!=null){vault.close();vault=null;}}
     private void touch(){timer.removeCallbacks(idle);if(manager&&vault!=null)timer.postDelayed(idle,300000);}
     @Override public void onUserInteraction(){super.onUserInteraction();touch();}
     private void openManager(){hideKeyboard();manager=true;content.removeAllViews();renderManager();}
@@ -142,10 +150,10 @@ public final class MainActivity extends Activity {
         LinearLayout head=row();TextView title=label("Пароли",25,TEXT);title.setTypeface(null,Typeface.BOLD);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));head.addView(button("Назад",this::showBrowser));add(root,head);
         add(root,label("Локальное зашифрованное хранилище",14,MUTED));
         if(vault==null){
-            final boolean create=!exists();add(root,label(create?"Создать мастер-пароль (не менее 12 символов). Восстановление невозможно.":"Введите мастер-пароль.",14,TEXT));
+            final boolean create=!exists();if(loadingImport)add(root,label("Читаем зашифрованный файл…",14,ACCENT));if(pendingImport!=null)add(root,label("Выбрана зашифрованная копия. После разблокировки подтвердите импорт.",14,ACCENT));add(root,label(create?"Создать мастер-пароль (не менее 12 символов). Восстановление невозможно.":"Введите мастер-пароль.",14,TEXT));
             EditText m=input("Мастер-пароль",true),confirm=input("Повторить мастер-пароль",true);add(root,m);if(create)add(root,confirm);
             Button open=accent(create?"Создать":"Разблокировать",()->{});
-            open.setOnClickListener(v->{String raw=m.getText().toString();
+            open.setEnabled(!loadingImport);open.setOnClickListener(v->{String raw=m.getText().toString();
                 if(raw.length()>1024||raw.isEmpty()||(create&&(raw.codePointCount(0,raw.length())<12||!raw.equals(confirm.getText().toString())))){toast("Проверьте мастер-пароль");return;}
                 char[] secret=raw.toCharArray();m.setText("");confirm.setText("");open.setEnabled(false);final long ticket=++generation;
                 new Thread(()->{Vault result=null;try{result=create?Vault.create(vaultFile,secret):Vault.open(vaultFile,secret);}catch(Exception ignored){}finally{Arrays.fill(secret,'\0');}
@@ -154,6 +162,15 @@ public final class MainActivity extends Activity {
             });add(root,open);return;
         }
         add(root,button("Заблокировать",()->{lock();renderManager();}));gap(root,8);
+        add(root,label("Перенос хранилища",18,TEXT));
+        add(root,label("Зашифрованный файл .rlv. Импорт добавляет новые записи; при несовпадении паролей одной записи импорт останавливается.",13,MUTED));
+        add(root,button("Экспорт .rlv",this::exportVault));
+        add(root,button("Выбрать файл для импорта",this::chooseImport));
+        if(pendingImport!=null){
+            add(root,accent("Импортировать выбранную копию",this::importSelected));
+            add(root,button("Отменить импорт",()->{pendingImport=null;renderManager();}));
+        }
+        gap(root,8);
         TextView addTitle=label("Добавить или обновить",18,TEXT);addTitle.setTypeface(null,Typeface.BOLD);add(root,addTitle);
         EditText site=input("https://example.com",false),user=input("Логин",false),pass=input("Пароль",true);
         String origin=Navigation.origin(currentUrl());if(origin!=null)site.setText(origin);
@@ -164,28 +181,106 @@ public final class MainActivity extends Activity {
         gap(root,16);TextView listTitle=label("Сохранённые записи",18,TEXT);listTitle.setTypeface(null,Typeface.BOLD);add(root,listTitle);
         EditText filter=input("Поиск по сайту или логину",false);add(root,filter);LinearLayout list=col();add(root,list);
         Runnable update=()->{list.removeAllViews();if(vault==null)return;String q=filter.getText().toString().toLowerCase(Locale.ROOT);
-            for(Vault.Entry e:vault.entries){if(!(e.origin+" "+e.username).toLowerCase(Locale.ROOT).contains(q))continue;
+            for(VaultEntry e:vault.entries){if(!(e.origin+" "+e.username).toLowerCase(Locale.ROOT).contains(q))continue;
                 LinearLayout card=col();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(bg(PANEL,10));TextView t=label(e.origin,15,TEXT);t.setTypeface(null,Typeface.BOLD);add(card,t);add(card,label(e.username.isEmpty()?"Без логина":e.username,13,MUTED));
                 if(e.origin.equals(Navigation.origin(currentUrl())))add(card,accent("Заполнить на сайте",()->confirmFill(e)));
                 LinearLayout actions=row();actions.addView(button("Показать",()->showSecret(e)));gap(actions,4);actions.addView(button("Изменить",()->{site.setText(e.origin);user.setText(e.username);pass.setText(e.password);pass.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);sc.smoothScrollTo(0,0);}));gap(actions,4);actions.addView(button("Удалить",()->new AlertDialog.Builder(this).setMessage("Удалить запись?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{if(vault!=null)try{vault.delete(e);renderManager();toast("Удалено");}catch(Exception x){toast("Не удалось удалить");}}).show()));add(card,actions);add(list,card);}
             if(list.getChildCount()==0)add(list,label("Записей пока нет",14,MUTED));
         };filter.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){update.run();}public void afterTextChanged(android.text.Editable e){}});update.run();
     }
+    private void exportVault(){
+        if(vault==null)return;
+        try{
+            pendingExport=vault.exportSnapshot();
+            Intent pick=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"realism-backup.rlv");
+            startActivityForResult(pick,EXPORT_VAULT);
+            lock();renderManager();
+        }catch(Exception e){pendingExport=null;toast("Не удалось подготовить зашифрованную копию");}
+    }
+    private void chooseImport(){
+        pendingImport=null;importSerial++;
+        try{
+            Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            startActivityForResult(pick,IMPORT_VAULT);lock();renderManager();
+        }catch(Exception e){toast("Не удалось открыть выбор файла");}
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=EXPORT_VAULT&&request!=IMPORT_VAULT)return;
+        final Uri uri=result==RESULT_OK&&data!=null?data.getData():null;
+        if(request==EXPORT_VAULT){
+            final byte[] encrypted=pendingExport;pendingExport=null;
+            if(uri==null||encrypted==null){toast("Экспорт отменён");return;}
+            new Thread(()->{
+                boolean ok=false;
+                try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
+                    if(out==null)throw new IOException("No output");out.write(encrypted);out.flush();ok=true;
+                }catch(Exception ignored){}
+                final boolean finished=ok;
+                runOnUiThread(()->{if(!destroyed)toast(finished?"Зашифрованная копия сохранена":"Не удалось записать копию");});
+            },"vault-export").start();
+        }else if(uri!=null){
+            loadingImport=true;renderManager();
+            final long ticket=importSerial;
+            new Thread(()->{
+                byte[] encrypted=null;
+                try(InputStream in=getContentResolver().openInputStream(uri)){
+                    if(in==null)throw new IOException("No input");
+                    byte[] bytes=Vault.readLimited(in);Crypto.verify(bytes);encrypted=bytes;
+                }catch(Exception ignored){}
+                final byte[] ready=encrypted;
+                runOnUiThread(()->{if(destroyed||!manager||importSerial!=ticket)return;
+                    loadingImport=false;
+                    if(ready==null){renderManager();toast("Неизвестный формат или файл слишком большой");return;}
+                    pendingImport=ready;renderManager();toast("Разблокируйте хранилище и подтвердите импорт");
+                });
+            },"vault-import-read").start();
+        }
+    }
+    private void importSelected(){
+        if(vault==null||pendingImport==null)return;
+        EditText master=input("Мастер-пароль импортируемой копии",true);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Импорт .rlv")
+            .setMessage("Новые записи будут добавлены. При конфликте изменения не вносятся.")
+            .setView(master).setNegativeButton("Отмена",null).setPositiveButton("Импорт",null).create();
+        importDialog=d;
+        d.setOnDismissListener(x->{master.setText("");if(importDialog==d)importDialog=null;});
+        d.show();d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] password=master.getText().toString().toCharArray();
+            if(password.length==0||password.length>1024){Arrays.fill(password,'\0');toast("Проверьте мастер-пароль");return;}
+            final byte[] encrypted=pendingImport;final long ticket=generation;
+            d.dismiss();
+            new Thread(()->{
+                List<VaultEntry> decoded=null;
+                try{decoded=Vault.decodeSnapshot(encrypted,password);}catch(Exception ignored){}finally{Arrays.fill(password,'\0');}
+                final List<VaultEntry> incoming=decoded;
+                runOnUiThread(()->{
+                    if(destroyed||!manager||vault==null||generation!=ticket||pendingImport!=encrypted)return;
+                    if(incoming==null){toast("Неверный мастер-пароль или повреждённый файл");return;}
+                    try{int count=vault.merge(incoming);pendingImport=null;renderManager();toast("Импортировано новых записей: "+count);}
+                    catch(IllegalStateException conflict){toast("Конфликт паролей: импорт отменён");}
+                    catch(Exception e){toast("Не удалось сохранить импорт");}
+                });
+            },"vault-import-kdf").start();
+        });
+    }
     private AlertDialog secretDialog;
-    private void showSecret(Vault.Entry e){
+    private void showSecret(VaultEntry e){
         EditText value=input("Пароль",true);value.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);value.setText(e.password);value.setSelectAllOnFocus(true);
         AlertDialog d=new AlertDialog.Builder(this).setTitle(e.origin).setView(value).setPositiveButton("Закрыть",null).create();
         d.setOnDismissListener(x->{value.setText("");if(secretDialog==d)secretDialog=null;});secretDialog=d;d.show();d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);timer.postDelayed(()->{if(d.isShowing())d.dismiss();},20000);
     }
-    private void confirmFill(Vault.Entry e){
+    private void confirmFill(VaultEntry e){
         new AlertDialog.Builder(this).setTitle("Заполнение пароля").setMessage("Заполнить форму на "+e.origin+"?").setNegativeButton("Отмена",null).setPositiveButton("Заполнить",(d,w)->fill(e)).show();
     }
-    private void fill(Vault.Entry e){
+    private void fill(VaultEntry e){
         Tab t=current();if(vault==null||!vault.entries.contains(e)||t.view==null||t.loading||t.failed||t.view.getCertificate()==null||!e.origin.equals(Navigation.origin(currentUrl()))||fillScript==null){toast("Откройте нужный HTTPS-сайт и дождитесь загрузки.");return;}
         String script=fillScript+"("+JSONObject.quote(e.origin)+","+JSONObject.quote(e.username)+","+JSONObject.quote(e.password)+")";
         WebView web=t.view;showBrowser();web.evaluateJavascript(script,r->toast("true".equals(r)?"Форма заполнена. Проверьте данные.":"Форма не подходит; используйте ручной ввод."));
     }
     @Override public void onBackPressed(){if(manager){showBrowser();return;}if(current().view!=null&&current().view.canGoBack()){current().view.goBack();return;}if(tabs.size()>1){closeTab(active);return;}super.onBackPressed();}
     @Override protected void onStop(){super.onStop();if(secretDialog!=null)secretDialog.dismiss();if(manager){lock();renderManager();}}
-    @Override protected void onDestroy(){destroyed=true;lock();if(secretDialog!=null)secretDialog.dismiss();timer.removeCallbacksAndMessages(null);for(Tab t:tabs)dispose(t);super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;pendingExport=null;pendingImport=null;lock();if(secretDialog!=null)secretDialog.dismiss();timer.removeCallbacksAndMessages(null);for(Tab t:tabs)dispose(t);super.onDestroy();}
 }

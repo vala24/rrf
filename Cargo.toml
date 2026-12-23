@@ -1,6 +1,6 @@
 [package]
 name = "realism-lite"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.92"
 description = "Realism Lite: minimal cross-platform browser"
@@ -20,6 +20,9 @@ rand = "0.8"
 zeroize = { version = "1", features = ["derive"] }
 tempfile = "3"
 fs2 = "0.4"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+rfd = { version = "=0.15.4", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

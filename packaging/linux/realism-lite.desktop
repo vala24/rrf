@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Realism Lite
+Comment=Minimal browser with encrypted local password vault
+Comment[ru]=Минималистичный браузер с зашифрованным хранилищем паролей
+Exec=realism-lite
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true

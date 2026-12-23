@@ -103,6 +103,24 @@ impl App {
     }
     fn new_tab(&mut self){if self.tabs.len()>=MAX_TABS{self.notice("Достигнут лимит вкладок");return}self.close_manager();self.last_id+=1;self.tabs.push(Tab::home(self.last_id));self.active=self.tabs.len()-1;self.refresh();}
     fn close_tab(&mut self,index:usize){if index>=self.tabs.len(){return}self.close_manager();self.tabs.remove(index);if self.tabs.is_empty(){self.last_id+=1;self.tabs.push(Tab::home(self.last_id));self.active=0}else if index<self.active{self.active-=1}else if self.active>=self.tabs.len(){self.active=self.tabs.len()-1}self.refresh()}
+    /// Trusted native file chooser. The external WebViews never get file access.
+    fn choose_snapshot(&self, save: bool) -> Option<PathBuf> {
+        #[cfg(target_os="windows")] {
+            let dialog=rfd::FileDialog::new().add_filter("Realism vault", &["rlv"]);
+            if save {dialog.set_file_name("realism-backup.rlv").save_file()} else {dialog.pick_file()}
+        }
+        #[cfg(target_os="linux")] {
+            let window=self.host.window.gtk_window();
+            let action=if save {gtk::FileChooserAction::Save} else {gtk::FileChooserAction::Open};
+            let dialog=gtk::FileChooserDialog::new(Some(if save {"Экспорт хранилища"} else {"Импорт хранилища"}),Some(window),action);
+            dialog.add_buttons(&[("Отмена",gtk::ResponseType::Cancel),("Выбрать",gtk::ResponseType::Accept)]);
+            let filter=gtk::FileFilter::new();filter.set_name(Some("Realism (*.rlv)"));filter.add_pattern("*.rlv");dialog.add_filter(&filter);
+            if save {dialog.set_current_name("realism-backup.rlv");}
+            let result=if dialog.run()==gtk::ResponseType::Accept {dialog.filename()} else {None};
+            dialog.close();
+            result
+        }
+    }
     fn handle(&mut self,m:Message){
         self.touched=Instant::now();
         match m.op.as_str(){
@@ -121,6 +139,21 @@ impl App {
             "remove" if self.manager=>{if let Some(v)=&mut self.vault{match v.remove(m.index){Ok(())=>{self.js("saved",json!(null));self.state();self.notice("Запись удалена")},Err(e)=>self.notice(&e)}}},
             "reveal"|"edit" if self.manager=>{if let Some(e)=self.vault.as_ref().and_then(|v|v.entries.get(m.index)){if m.op=="reveal"{self.js("reveal",json!(e.password))}else{self.js("editEntry",json!(e))}}},
             "generate" if self.manager&&self.vault.is_some()=>self.js("generated",json!(vault::generate())),
+            "exportVault" if self.manager&&self.vault.is_some()=>{
+                if let Some(path)=self.choose_snapshot(true) {
+                    if self.touched.elapsed()>=LOCK_TIME {self.vault=None;self.refresh();return;}
+                    let result=self.vault.as_ref().unwrap().export(&path);
+                    match result {Ok(())=>self.notice("Зашифрованная копия сохранена"),Err(e)=>self.notice(&e)}
+                }
+            },
+            "importVault" if self.manager&&self.vault.is_some()=>{
+                let master=Zeroizing::new(m.value);
+                if let Some(path)=self.choose_snapshot(false) {
+                    if self.touched.elapsed()>=LOCK_TIME {self.vault=None;self.refresh();return;}
+                    let result=vault::read_limited(&path).and_then(|bytes|self.vault.as_mut().unwrap().merge_snapshot(&bytes,&master));
+                    match result {Ok(n)=>{self.state();self.notice(&format!("Импортировано новых записей: {n}"))},Err(e)=>self.notice(&e)}
+                }
+            },
             "fill" if self.manager=>self.fill(m.index),
             _=>{}
         }

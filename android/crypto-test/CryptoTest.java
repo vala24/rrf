@@ -1,7 +1,7 @@
 package io.realism.lite;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.util.Arrays;
+import java.util.*;
 
 public final class CryptoTest {
     private static void require(boolean value,String what){if(!value)throw new AssertionError(what);}
@@ -23,7 +23,17 @@ public final class CryptoTest {
         require(Navigation.destination("example.com").equals("https://example.com"),"address");
         require(Navigation.destination("привет мир").startsWith("https://duckduckgo.com/?q="),"search");
         require(Crypto.password().length()==24,"generator length");
+        VaultEntry a=new VaultEntry("https://example.com","u","one"), b=new VaultEntry("https://example.net","u","two");
+        List<VaultEntry> local=List.of(a);
+        require(VaultEntry.merged(local,List.of(a,b)).size()==2,"duplicate or missing record");
+        boolean conflict=false;
+        try{VaultEntry.merged(local,List.of(b,new VaultEntry(a.origin,a.username,"changed")));}catch(IllegalStateException e){conflict=true;}
+        require(conflict&&local.size()==1,"conflict policy");
+        boolean duplicate=false;
+        try{VaultEntry.merged(local,List.of(b,b));}catch(Exception e){duplicate=true;}
+        require(duplicate,"duplicate file entries accepted");
+        require(!VaultEntry.valid(new VaultEntry("http://example.com","u","p")),"invalid origin accepted");
         if(args.length>0)Files.write(Paths.get(args[0]),file);
-        System.out.println("PASS: Java crypto, wrong-password rejection, authenticated header/ciphertext, navigation and generator");
+        System.out.println("PASS: Java crypto, wrong-password rejection, authenticated header/ciphertext, navigation, generator, and snapshot merge policy");
     }
 }

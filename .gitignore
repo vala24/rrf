@@ -5,3 +5,5 @@
 *.keystore
 *.jks
 *.log
+
+/dist/

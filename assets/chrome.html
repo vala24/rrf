@@ -36,6 +36,7 @@ h1{font-size:30px;letter-spacing:-1px;margin:14px 0 6px}h2{font-size:18px;margin
 <main id="vault" hidden><div class="bar"><div><h1>Пароли</h1><p id="vaultDescription">Локальное зашифрованное хранилище.</p></div><button id="lock">Заблокировать</button><button id="closeVault">Закрыть</button></div>
 <div id="unlock" class="card"><h2 id="unlockTitle"></h2><p id="unlockHint"></p><form id="unlockForm"><input id="master" type="password" placeholder="Мастер-пароль" autocomplete="off" maxlength="1024" required><input id="master2" type="password" placeholder="Повторите мастер-пароль" autocomplete="off" maxlength="1024"><button class="accent" id="unlockBtn">Открыть</button></form></div>
 <div id="manager" hidden><section class="card"><h2>Добавить или обновить запись</h2><form id="entryForm"><div class="fields"><label class="field full">HTTPS-адрес сайта<input id="site" placeholder="https://example.com" required maxlength="8192"></label><label class="field">Логин<input id="user" maxlength="4096" autocomplete="off"></label><label class="field">Пароль<input id="password" type="password" required autocomplete="off" maxlength="16384"></label></div><div class="actions"><button type="button" id="generate">Сгенерировать пароль</button><button type="button" id="toggle">Показать</button><button class="accent">Сохранить</button></div></form></section>
+<section class="card"><h2>Перенос хранилища</h2><p>Экспортируйте зашифрованный файл .rlv на другое устройство. Импорт добавляет новые записи; при несовпадении паролей одной записи импорт останавливается.</p><div class="actions"><button id="exportVault">Экспорт .rlv</button></div><form id="importForm" class="actions"><input id="importMaster" type="password" maxlength="1024" placeholder="Мастер-пароль импортируемой копии" autocomplete="off" required><button class="accent">Выбрать файл и импортировать</button></form></section>
 <section class="card"><div class="bar"><h2>Сохранённые записи</h2><span id="status"></span></div><input id="filter" placeholder="Поиск по сайту или логину" autocomplete="off" style="width:100%;margin-top:12px"><div id="entries"></div><div id="revealBox" hidden><p>Пароль для выбранной записи (скроется через 20 секунд):</p><input id="revealed" class="secret" readonly autocomplete="off"><button id="hideSecret">Скрыть</button></div></section></div></main>
 <div id="notice" role="status" hidden></div>
 <script>
@@ -46,7 +47,7 @@ let noticeTimer, revealTimer;
 function send(op, data={}) { if(window.ipc) window.ipc.postMessage(JSON.stringify({op,...data})); }
 function notice(s){$("notice").textContent=s;$("notice").hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$("notice").hidden=true,3600)}
 function hideSecret(){clearTimeout(revealTimer);$("revealed").value="";$("revealBox").hidden=true}
-function clearPrivate(){["master","master2","site","user","password","filter"].forEach(id=>$(id).value="");$("password").type="password";hideSecret()}
+function clearPrivate(){["master","master2","site","user","password","filter","importMaster"].forEach(id=>$(id).value="");$("password").type="password";hideSecret()}
 function makeButton(label, fn, css=""){const b=document.createElement("button");b.type="button";b.className=css;b.textContent=label;b.onclick=fn;return b}
 function renderEntries(){let q=$("filter").value.toLowerCase(), list=$("entries");list.replaceChildren();let n=0;state.entries.forEach(e=>{if(!(e.origin+" "+e.username).toLowerCase().includes(q))return;n++;const row=document.createElement("div");row.className="entry";let text=document.createElement("div"), label=document.createElement("strong"), user=document.createElement("span");label.textContent=e.origin;user.textContent=e.username||"(без логина)";text.append(label,user);row.append(text);if(state.origin===e.origin){row.append(makeButton("Заполнить",()=>{if(confirm("Заполнить форму на "+e.origin+"?"))send("fill",{index:e.index})},"accent"))}row.append(makeButton("Показать",()=>send("reveal",{index:e.index})),makeButton("Изменить",()=>send("edit",{index:e.index})),makeButton("Удалить",()=>{if(confirm("Удалить запись?"))send("remove",{index:e.index})},"danger"));list.append(row)});$("status").textContent=String(n)+" записей";if(!n){let p=document.createElement("p");p.textContent="Записей пока нет.";list.append(p)}}
 window.receive=function(next){
@@ -67,7 +68,7 @@ window.editEntry=function(e){if(state.mode!=="vault"||!state.unlocked)return;$("
 window.generated=function(s){if(state.mode!=="vault"||!state.unlocked)return;$("password").value=s;$("password").type="text"};
 window.saved=function(){$("password").value="";$("user").value="";$("password").type="password";hideSecret()};
 window.notice=notice;
-const simple={new:"newTab",back:"back",forward:"forward",reload:"reload",homeBtn:"home",vaultBtn:"vault",closeVault:"closeVault",lock:"lock",generate:"generate"};
+const simple={new:"newTab",back:"back",forward:"forward",reload:"reload",homeBtn:"home",vaultBtn:"vault",closeVault:"closeVault",lock:"lock",generate:"generate",exportVault:"exportVault"};
 Object.keys(simple).forEach(id=>$(id).onclick=()=>send(simple[id]));
 $("go").onclick=()=>{let q=$("address").value;$("address").blur();send("navigate",{value:q})};
 $("address").onkeydown=e=>{if(e.key==="Enter")$("go").click()};
@@ -75,6 +76,7 @@ $("searchform").onsubmit=e=>{e.preventDefault();send("navigate",{value:$("search
 document.querySelectorAll("[data-site]").forEach(b=>b.onclick=()=>send("navigate",{value:b.dataset.site}));
 $("unlockForm").onsubmit=e=>{e.preventDefault();let m=$("master").value,m2=$("master2").value;if(!state.exists&&m!==m2){notice("Мастер-пароли не совпадают");return}send("unlock",{value:m});$("master").value=$("master2").value=""};
 $("entryForm").onsubmit=e=>{e.preventDefault();send("save",{site:$("site").value,username:$("user").value,password:$("password").value})};
+$("importForm").onsubmit=e=>{e.preventDefault();let m=$("importMaster").value;$("importMaster").value="";send("importVault",{value:m})};
 $("filter").oninput=renderEntries;$("hideSecret").onclick=hideSecret;$("toggle").onclick=()=>{$("password").type=$("password").type==="password"?"text":"password"};
 document.addEventListener("keydown",e=>{if(e.ctrlKey&&["l","t","w"].includes(e.key.toLowerCase())){e.preventDefault();switch(e.key.toLowerCase()){case"l":$("address").focus();$("address").select();break;case"t":send("newTab");break;case"w":send("closeTab",{index:state.active})}}});
 send("ready");
